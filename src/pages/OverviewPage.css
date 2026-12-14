@@ -38,6 +38,8 @@
 .overview__kpi--primary strong .overview__skel-line{background:linear-gradient(90deg,#ffffff29 20%,#ffffff4d 48%,#ffffff29 78%);background-size:220% 100%}
 .overview__kpi--tint{background:#eeebfa;border-color:#d8d1f0}
 .overview__kpi--tint strong{color:#302183}
+.overview__kpi--loss{background:#fff0f2;border-color:#efcbd1}
+.overview__kpi--loss strong{color:#b64e5d}
 .overview__grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:13px;align-items:stretch}
 .overview__panel{padding:18px 19px;}
 .overview__panel--finance{grid-column:span 8}.overview__panel--attention{grid-column:span 4}.overview__panel--projects{grid-column:span 7}.overview__panel--briefing,.overview__panel--recent{grid-column:span 5}

@@ -1,12 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { AnimatePresence } from "motion/react";
 import { Link } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../components/auth/AuthProvider";
 import { useCurrency } from "../hooks/useCurrency";
-import SwipeToast from "../components/ui/SwipeToast";
 import AnimatedList from "../components/ui/AnimatedList";
 import RubberSegment from "../components/ui/RubberSegment";
 import MobilePeriodPicker, { useMobilePeriodPicker } from "../components/ui/MobilePeriodPicker";
@@ -36,7 +33,7 @@ type KpiPeriod = Period | "custom";
 type ClientIndustrySummary = { total: number; segments: { id: string; name: string; color: string; count: number }[] };
 type Resource<T> = { data: T | null; status: "loading" | "refreshing" | "ready" | "error"; error: string | null };
 type ResourceHandle<T> = Resource<T> & { retry: () => void };
-type Source = "projects" | "invoices" | "goals" | "finance" | "clients" | "projectCount" | "recent" | "preferences";
+type Source = "projects" | "invoices" | "goals" | "finance" | "clients" | "projectCount" | "recent";
 
 const WIDGET_NAMES: Record<WidgetId, string> = {
   finance: "Financial performance", attention: "Needs attention", projects: "Active projects",
@@ -48,15 +45,6 @@ const EMPTY_FINANCIAL: FinancialSummary = { revenue: 0, expenses: 0, days: [], u
 const shortDate = (value: string) => parseDay(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 const income = (row: Transaction) => Number(row.income_amount ?? (row.type === "Income" ? row.amount : 0)) || 0;
 const expense = (row: Transaction) => Number(row.expense_amount ?? (row.type === "Expense" ? row.amount : 0)) || 0;
-
-function normalizeWidgets(value: unknown): Widget[] {
-  if (!Array.isArray(value)) return DEFAULT_WIDGETS;
-  const valid = value.filter((item): item is Widget =>
-    !!item && typeof item === "object" && typeof item.id === "string" &&
-    Object.hasOwn(WIDGET_NAMES, item.id) && typeof item.visible === "boolean");
-  const unique = valid.filter((item, index) => valid.findIndex(other => other.id === item.id) === index);
-  return [...unique, ...DEFAULT_WIDGETS.filter(item => !unique.some(other => other.id === item.id))];
-}
 
 async function allRows<T>(table: string, columns: string, userId: string): Promise<T[]> {
   const result: T[] = [];
@@ -72,9 +60,6 @@ async function allRows<T>(table: string, columns: string, userId: string): Promi
 
 function Arrow() {
   return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>;
-}
-function Pencil() {
-  return <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>;
 }
 function Kpi({ label, value, detail, tone = "" }: { label: string; value: React.ReactNode; detail: string; tone?: string }) {
   return <DashboardMetricCard className={`overview__kpi ${tone}`} label={label} value={value} detail={detail}/>;
@@ -202,11 +187,6 @@ function OverviewDashboard({ userId }: { userId: string }) {
     if (error) throw error;
     return data as Transaction[] || [];
   }, [userId]);
-  const preferencesQuery = useCallback(async () => {
-    const { data, error } = await supabase.from("overview_preferences").select("widgets").eq("user_id", userId).maybeSingle();
-    if (error) throw error;
-    return normalizeWidgets(data?.widgets);
-  }, [userId]);
   const projectsResource = useDashboardResource(`${userId}|overview|projects`, projectsQuery);
   const invoicesResource = useDashboardResource(`${userId}|overview|invoices`, invoicesQuery);
   const goalsResource = useDashboardResource(`${userId}|overview|goals`, goalsQuery);
@@ -214,7 +194,6 @@ function OverviewDashboard({ userId }: { userId: string }) {
   const clientsResource = useDashboardResource(`${userId}|overview|clients-industry-v3`, clientsQuery);
   const projectCountResource = useDashboardResource(`${userId}|overview|project-count`, projectCountQuery);
   const recentResource = useDashboardResource(`${userId}|overview|recent`, recentQuery);
-  const preferencesResource = useDashboardResource(`${userId}|overview|preferences`, preferencesQuery);
   const data: Data = {
     projects: projectsResource.data ?? EMPTY_DATA.projects,
     invoices: invoicesResource.data ?? EMPTY_DATA.invoices,
@@ -230,7 +209,7 @@ function OverviewDashboard({ userId }: { userId: string }) {
   const resources: Record<Source, ResourceHandle<unknown>> = {
     projects: projectsResource, invoices: invoicesResource, goals: goalsResource,
     finance: financeResource, clients: clientsResource, projectCount: projectCountResource,
-    recent: recentResource, preferences: preferencesResource,
+    recent: recentResource,
   };
   const groups: Record<"kpis" | WidgetId, Source[]> = {
     kpis: ["finance", "clients", "projectCount", "projects"],
@@ -243,56 +222,18 @@ function OverviewDashboard({ userId }: { userId: string }) {
   const retryGroup = (group: keyof typeof groups) => groups[group].forEach(source => {
     if (resources[source].status === "error" || resources[source].error) resources[source].retry();
   });
-  const [savedOverride, setSavedOverride] = useState<Widget[] | null>(null);
-  const saved = savedOverride ?? preferencesResource.data ?? DEFAULT_WIDGETS;
-  const [draft, setDraft] = useState(DEFAULT_WIDGETS);
-  const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [editError, setEditErrorState] = useState("");
-  const [notice, setNoticeState] = useState("");
-  const [errorSequence, setErrorSequence] = useState(0);
-  const [noticeSequence, setNoticeSequence] = useState(0);
-  const setEditError = (message: string) => { setEditErrorState(message); if (message) setErrorSequence(value => value + 1); };
-  const setNotice = (message: string) => { setNoticeState(message); if (message) setNoticeSequence(value => value + 1); };
   const [attentionExpanded, setAttentionExpanded] = useState(false);
   const [selectedMetric, setSelectedMetric] = useState<Metric>("revenue");
   const [shownMetric, setShownMetric] = useState<Metric>("revenue");
   const [chartFading, setChartFading] = useState(false);
   const transitionRef = useRef<number | null>(null);
   const chartFrameRef = useRef<number | null>(null);
-  const headerSlot = document.getElementById("overview-header-actions");
   const today = dateKey();
-  const dirty = editing && JSON.stringify(draft) !== JSON.stringify(saved);
 
   useEffect(() => () => {
     if (transitionRef.current !== null) clearTimeout(transitionRef.current);
     if (chartFrameRef.current !== null) cancelAnimationFrame(chartFrameRef.current);
   }, []);
-  useEffect(() => {
-    if (!dirty) return;
-    const beforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
-    const beforeLink = (event: MouseEvent) => {
-      const link = (event.target as Element).closest("a[href]");
-      if (link && !window.confirm("Discard unsaved dashboard changes?")) {
-        event.preventDefault(); event.stopPropagation();
-      }
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    document.addEventListener("click", beforeLink, true);
-    return () => { window.removeEventListener("beforeunload", beforeUnload); document.removeEventListener("click", beforeLink, true); };
-  }, [dirty]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (!dirty || window.confirm("Discard unsaved dashboard changes?"))) {
-        setDraft(saved); setEditing(false); setEditError("");
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [editing, dirty, saved]);
-
   const activeProjects = useMemo(() => data.projects.filter(project => ["In Progress", "Review", "Overdue"].includes(project.status)), [data.projects]);
   const prioritized = useMemo(() => [...activeProjects].sort((a, b) => {
     const rank = (p: Project) => p.deadline ? daysFrom(p.deadline, today) < 0 ? 0 : daysFrom(p.deadline, today) <= 7 ? 1 : 2 : 3;
@@ -313,8 +254,7 @@ function OverviewDashboard({ userId }: { userId: string }) {
   }, { revenue: 0, expenses: 0, unresolved: 0 }), [financial.days, kpiBounds.from, kpiBounds.to]);
   const kpiReady = kpiRangeValid && kpiCovered && kpiTotals.unresolved === 0;
   const kpiPeriodLabel = kpiPeriod === "30d" ? "Last 30 days" : kpiPeriod === "3m" ? "Last 3 months" : kpiPeriod === "6m" ? "Last 6 months" : kpiPeriod === "12m" ? "Last 12 months" : "Custom range";
-  const widgetList = editing ? draft : saved.filter(widget => widget.visible);
-  const standardLayout = !editing && saved.every((widget, index) => widget.visible && widget.id === DEFAULT_WIDGETS[index].id);
+  const widgetList = DEFAULT_WIDGETS;
 
   const chart = useMemo(() => {
     if (!kpiRangeValid || !kpiCovered) return [];
@@ -326,6 +266,12 @@ function OverviewDashboard({ userId }: { userId: string }) {
     return bins;
   }, [financial.days, kpiPeriod, kpiBounds.from, kpiBounds.to, kpiRangeValid, kpiCovered]);
   const chartTotalCents = shownMetric === "revenue" ? kpiTotals.revenue : shownMetric === "expenses" ? kpiTotals.expenses : kpiTotals.revenue - kpiTotals.expenses;
+  const chartStroke = shownMetric === "expenses" ? "#d04f63" : shownMetric === "net" ? "#1d9b6c" : "#4935a5";
+  const chartFill = shownMetric === "revenue" ? "#6248b4" : chartStroke;
+  const netValues = chart.map(item => item.net);
+  const netMin = Math.min(0, ...netValues), netMax = Math.max(0, ...netValues);
+  const netZero = netMax > netMin ? netMax / (netMax - netMin) * 100 : 100;
+  const netLineStroke = shownMetric === "net" ? netMax <= 0 ? "#d04f63" : netMin < 0 ? "url(#overviewNetLine)" : chartStroke : chartStroke;
   const hasChart = kpiReady && chart.some(item => item.revenue || item.expenses);
   const previousPeriod = useMemo(() => {
     if (!kpiRangeValid) return { covered: false, hasRecords: false, unresolved: 0, totalCents: 0 };
@@ -347,49 +293,22 @@ function OverviewDashboard({ userId }: { userId: string }) {
     }, 140);
   }, []);
   const handleMetricChange = useCallback((value: string) => selectChart(value as Metric), [selectChart]);
-  function move(index: number, delta: number) {
-    const next = [...draft]; const target = index + delta;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    setDraft(next);
-  }
-  function cancel() {
-    if (dirty && !window.confirm("Discard unsaved dashboard changes?")) return;
-    setDraft(saved); setEditError(""); setEditing(false);
-  }
-  async function save() {
-    if (!draft.some(widget => widget.visible)) { setEditError("Keep at least one widget visible."); return; }
-    setSaving(true); setEditError("");
-    const { error } = await supabase.from("overview_preferences").upsert({ user_id: userId, layout_version: 1, widgets: draft, updated_at: new Date().toISOString() });
-    setSaving(false);
-    if (error) setEditError(`Could not save layout: ${error.message}`);
-    else { saveDashboardSnapshot(`${userId}|overview|preferences`, draft); setSavedOverride(draft); setEditing(false); setNotice("Dashboard layout saved"); }
-  }
-
   return <>
-    {headerSlot && createPortal(
-      editing ? <div className="overview__header-edit"><button className="overview__header-cancel" onClick={cancel}>Cancel</button><button className="overview__header-save" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save layout"}</button></div>
-        : <button className="overview__edit" aria-label="Customize dashboard" title="Customize dashboard" disabled={preferencesResource.status !== "ready"} onClick={() => { setDraft(saved); setEditing(true); }}><Pencil/></button>,
-      headerSlot,
-    )}
     <div className="overview"><div className="overview__inner">
-      {editing && <div className="overview__edit-banner"><div><strong>Customize dashboard</strong><span>Move widgets or choose which ones to show.</span></div><div className="overview__mobile-edit"><button onClick={cancel}>Cancel</button><button onClick={save} disabled={saving}>{saving ? "Saving…" : "Save layout"}</button></div></div>}
-      {preferencesResource.status === "error" && <div className="overview__partial" role="alert"><span>Dashboard layout preferences could not be loaded.</span><button type="button" onClick={preferencesResource.retry}>Retry</button></div>}
         <div className="overview__kpi-controls"><span>Financial period</span>{mobilePeriod ? <MobilePeriodPicker value={kpiPeriod} options={[{value:"30d",label:"30d"},{value:"3m",label:"3m"},{value:"6m",label:"6m"},{value:"12m",label:"12m"},{value:"custom",label:"Custom"}]} onChange={setKpiPeriod} custom={<><label>From<input type="date" value={kpiFrom} max={kpiTo} onChange={event => setKpiFrom(event.target.value)}/></label><label>To<input type="date" value={kpiTo} min={kpiFrom} onChange={event => setKpiTo(event.target.value)}/></label></>} /> : <div className="overview__period-controls">{kpiPeriod === "custom" && <div className="overview__kpi-custom"><label>From <input type="date" value={kpiFrom} max={kpiTo} onChange={event => setKpiFrom(event.target.value)}/></label><label>To <input type="date" value={kpiTo} min={kpiFrom} onChange={event => setKpiTo(event.target.value)}/></label></div>}<RubberSegment className="overview__rubber-periods" trackColor="#f6f4fa" thumbColor="#fff" textColor="#35265e" activeTextColor="#27187e" aria-label="Overview financial date range" items={["30d", "3m", "6m", "12m", { value: "custom", label: "Custom" }]} value={kpiPeriod} onChange={value => setKpiPeriod(value as KpiPeriod)} size="md" /></div>}</div>
         {kpiPeriod === "custom" && !kpiRangeValid && <p className="overview__kpi-range-error" role="alert">Choose a valid date range.</p>}
         {kpiRangeValid && !kpiCovered && financeResource.error && <p className="overview__kpi-range-error" role="alert">Could not load this date range. <button type="button" onClick={financeResource.retry}>Retry</button></p>}
         <section className="overview__kpis" aria-label="Business summary">
           {groupState("kpis") === "loading" ? [0, 1, 2, 3, 4].map(index => <div key={index} className={`dashboard-metric overview__kpi overview__kpi-skeleton ${index === 0 ? "overview__kpi--primary" : index === 1 ? "overview__kpi--tint" : ""}`} role="status" aria-label="Loading business summary"><SkeletonLine width="72%" height={10}/><SkeletonLine width="58%" height={27}/><SkeletonLine width="82%" height={9}/></div>) : groupState("kpis") === "error" ? <div className="overview__kpi-error" role="alert"><strong>Business summary unavailable</strong><span>One or more metrics could not be loaded.</span><button type="button" onClick={() => retryGroup("kpis")}>Retry</button></div> : <>
             <Kpi label="Recorded Revenue" value={kpiReady ? money(kpiTotals.revenue, displayCurrency) : kpiRangeValid && !kpiCovered && !financeResource.error ? <SkeletonLine width="58%" height={27}/> : '—'} detail={kpiReady ? `${mobilePeriod ? "" : `${kpiPeriodLabel} · `}income transactions` : !kpiRangeValid ? "Choose a valid date range" : !kpiCovered ? financeResource.error ? "Date range unavailable" : "Loading date range" : "Currencies need review"} tone="overview__kpi--primary"/>
-            <Kpi label="Net profit" value={kpiReady ? money(kpiTotals.revenue - kpiTotals.expenses, displayCurrency) : kpiRangeValid && !kpiCovered && !financeResource.error ? <SkeletonLine width="58%" height={27}/> : '—'} detail={kpiReady ? `${mobilePeriod ? "" : `${kpiPeriodLabel} · `}Income minus Expenses` : !kpiRangeValid ? "Choose a valid date range" : !kpiCovered ? financeResource.error ? "Date range unavailable" : "Loading date range" : "Currencies need review"} tone="overview__kpi--tint"/>
+            <Kpi label={kpiReady && kpiTotals.revenue < kpiTotals.expenses ? "Net loss" : "Net profit"} value={kpiReady ? money(kpiTotals.revenue - kpiTotals.expenses, displayCurrency) : kpiRangeValid && !kpiCovered && !financeResource.error ? <SkeletonLine width="58%" height={27}/> : '—'} detail={kpiReady ? `${mobilePeriod ? "" : `${kpiPeriodLabel} · `}Income minus Expenses` : !kpiRangeValid ? "Choose a valid date range" : !kpiCovered ? financeResource.error ? "Date range unavailable" : "Loading date range" : "Currencies need review"} tone={kpiReady && kpiTotals.revenue < kpiTotals.expenses ? "overview__kpi--loss" : "overview__kpi--tint"}/>
             {mobilePeriod ? <ClientIndustryCard key="client-industry" summary={clientsResource.data ?? { total: 0, segments: [] }} /> : <Kpi label="Total Clients" value={clientsResource.data?.total ?? 0} detail="Active and completed clients"/>}
             <Kpi label="Total Projects" value={projectCountResource.data ?? 0} detail="All project statuses"/>
             <Kpi label="Active Projects" value={activeProjects.length} detail="Currently in motion"/>
           </>}
         </section>
-          <div className={`overview__grid${standardLayout ? " overview__grid--standard" : ""}`}>
-            {widgetList.map((widget, index) => { const state = groupState(widget.id); return <section key={widget.id} className={`overview__panel overview__panel--${widget.id}${widget.visible ? "" : " overview__panel--hidden"}`} aria-label={WIDGET_NAMES[widget.id]}>
-              {editing && <div className="overview__widget-tools"><strong>{WIDGET_NAMES[widget.id]}</strong><div><button onClick={() => move(index, -1)} disabled={index === 0} aria-label={`Move ${WIDGET_NAMES[widget.id]} up`}>↑</button><button onClick={() => move(index, 1)} disabled={index === draft.length - 1} aria-label={`Move ${WIDGET_NAMES[widget.id]} down`}>↓</button><button onClick={() => setDraft(draft.map(item => item.id === widget.id ? { ...item, visible: !item.visible } : item))} aria-label={`${widget.visible ? "Hide" : "Show"} ${WIDGET_NAMES[widget.id]}`}>{widget.visible ? "Hide" : "Show"}</button></div></div>}
+          <div className="overview__grid overview__grid--standard">
+            {widgetList.map(widget => { const state = groupState(widget.id); return <section key={widget.id} className={`overview__panel overview__panel--${widget.id}`} aria-label={WIDGET_NAMES[widget.id]}>
               {widget.visible && state === "loading" && <WidgetSkeleton kind={widget.id}/>}
               {widget.visible && state === "error" && <WidgetError title={WIDGET_NAMES[widget.id]} retry={() => retryGroup(widget.id)}/>}
               {widget.visible && state === "ready" && <div className="overview__revealed">{groups[widget.id].some(source => resources[source].status === "refreshing") && <span className="overview__refreshing">Refreshing…</span>}{groups[widget.id].some(source => resources[source].error) && <div className="overview__refresh-error">Latest refresh failed. <button type="button" onClick={() => retryGroup(widget.id)}>Retry</button></div>}
@@ -400,7 +319,7 @@ function OverviewDashboard({ userId }: { userId: string }) {
                   <div className="overview__chart-summary"><strong>{kpiReady ? <AnimatedMetricValue value={money(chartTotalCents, displayCurrency)}/> : '—'}</strong><span>{kpiReady ? !previousPeriod.covered ? "Previous period outside loaded history" : previousPeriod.unresolved ? "Resolve prior-period currencies to compare" : previousPeriod.hasRecords ? `${chartTotalCents - previousPeriod.totalCents >= 0 ? "+" : "−"}${money(Math.abs(chartTotalCents - previousPeriod.totalCents), displayCurrency)} vs previous period` : null : !kpiRangeValid ? "Choose a valid date range" : !kpiCovered ? financeResource.error ? "Date range unavailable" : "Loading selected date range" : "Resolve transaction currencies in Finances"}</span></div>
                   {hasChart ?
                     <div className="overview__chart" role="img" aria-label={`${shownMetric === "net" ? "Net profit" : shownMetric} over ${kpiPeriodLabel}: ${money(chartTotalCents, displayCurrency)}`}>
-                      <ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}><defs><linearGradient id="overviewArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#6248b4" stopOpacity={0.24}/><stop offset="100%" stopColor="#6248b4" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#e7e3f0" strokeDasharray="3 5"/><XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#7e7891", fontSize: 11 }} dy={8}/><YAxis axisLine={false} tickLine={false} tick={{ fill: "#7e7891", fontSize: 11 }} tickFormatter={value => compactMoney(Number(value), displayCurrency)}/><Tooltip formatter={value => displayMoney(Number(value))} contentStyle={{ border: "1px solid #ded8ee", borderRadius: 10, boxShadow: "0 12px 32px #21145218", fontSize: 12 }}/><Area type="monotone" dataKey={shownMetric} stroke="#4935a5" strokeWidth={2.5} fill="url(#overviewArea)" activeDot={{ r: 5, fill: "#27187e" }} isAnimationActive="auto" animationBegin={0} animationDuration={650} animationEasing="ease-in-out"/></AreaChart></ResponsiveContainer>
+                      <ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}><defs><linearGradient id="overviewArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={chartFill} stopOpacity={0.24}/>{shownMetric === "net" && netMin < 0 && <><stop offset={`${netZero}%`} stopColor={chartFill} stopOpacity={0}/><stop offset={`${netZero}%`} stopColor="#d04f63" stopOpacity={0}/></>}<stop offset="100%" stopColor={shownMetric === "net" && netMin < 0 ? "#d04f63" : chartFill} stopOpacity={shownMetric === "net" && netMin < 0 ? 0.16 : 0}/></linearGradient><linearGradient id="overviewNetLine" x1="0" y1="0" x2="0" y2="1"><stop offset={`${netZero}%`} stopColor="#1d9b6c"/><stop offset={`${Math.min(100, netZero + 3)}%`} stopColor="#d04f63"/></linearGradient></defs><CartesianGrid vertical={false} stroke="#e7e3f0" strokeDasharray="3 5"/><XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: "#7e7891", fontSize: 11 }} dy={8}/><YAxis axisLine={false} tickLine={false} tick={{ fill: "#7e7891", fontSize: 11 }} tickFormatter={value => compactMoney(Number(value), displayCurrency)}/><Tooltip formatter={value => displayMoney(Number(value))} contentStyle={{ border: "1px solid #ded8ee", borderRadius: 10, boxShadow: "0 12px 32px #21145218", fontSize: 12 }}/><Area type="monotone" dataKey={shownMetric} stroke={netLineStroke} strokeWidth={2.5} fill="url(#overviewArea)" activeDot={{ r: 5, fill: shownMetric === "revenue" ? "#27187e" : shownMetric === "net" && netMax <= 0 ? "#d04f63" : chartStroke }} isAnimationActive="auto" animationBegin={0} animationDuration={650} animationEasing="ease-in-out"/></AreaChart></ResponsiveContainer>
                     </div> : <div className="overview__empty-chart"><strong>{kpiReady ? "No transactions in this period" : !kpiRangeValid ? "Choose a valid date range" : !kpiCovered ? financeResource.error ? "Date range unavailable" : "Loading selected date range" : "Currencies need review"}</strong><p>{kpiReady ? "Financial trends will appear as records are added." : !kpiCovered ? "The chart will update when this range is ready." : "Assign original currencies in Finances to see reliable trends."}</p></div>}
                 </div>
                 <div className="overview__panel-foot"><Link to="/finances">View finances <Arrow/></Link></div>
@@ -425,9 +344,5 @@ function OverviewDashboard({ userId }: { userId: string }) {
             </section>; })}
           </div>
     </div></div>
-    {createPortal(<div className="app-toast-viewport" aria-label="Notifications"><AnimatePresence initial={false}>
-      {editError && <SwipeToast key={`error-${errorSequence}`} kind="error" message={editError} onClose={() => setEditError("")}/>}
-      {notice && <SwipeToast key={`notice-${noticeSequence}`} kind="success" message={notice} onClose={() => setNotice("")}/>}
-    </AnimatePresence></div>, document.body)}
   </>;
 }

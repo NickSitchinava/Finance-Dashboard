@@ -39,7 +39,7 @@ function roundedArc(start: number, end: number) {
   ].join(' ');
 }
 
-export function FinanceDonut({ title, label, currency, segments, activeIndex, onActiveChange }: { title: string; label: string; currency: Currency; segments: FinanceDonutSegment[]; activeIndex: number | null; onActiveChange: (index: number | null) => void }) {
+export function FinanceDonut({ title, label, currency, segments, activeIndex, onActiveChange, lightweight = false }: { title: string; label: string; currency: Currency; segments: FinanceDonutSegment[]; activeIndex: number | null; onActiveChange: (index: number | null) => void; lightweight?: boolean }) {
   const id = useId().replace(/:/g, '');
   const containerRef = useRef<HTMLDivElement>(null);
   const tooltipRef = useRef<HTMLDivElement>(null);
@@ -145,15 +145,15 @@ export function FinanceDonut({ title, label, currency, segments, activeIndex, on
       <title id={`${id}-title`}>{title}</title>
       <desc id={`${id}-description`}>{`${label} total: ${money(total, currency)}. `}{segments.map(segment => `${segment.label}: ${Math.round(segment.value / total * 100)}%`).join(', ')}</desc>
       <defs>
-        <mask id={`${id}-reveal`} maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="320">
+        {!lightweight && <mask id={`${id}-reveal`} maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="320">
           <circle key={revealKey} cx={CENTER} cy={CENTER} r={RADIUS} fill="none" stroke="white" strokeWidth={STROKE + 26} className="finance-donut__reveal" />
-        </mask>
-        {segments.map((segment, index) => index % 2 === 1 && <pattern key={index} id={`${id}-stripe-${index}`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+        </mask>}
+        {!lightweight && segments.map((segment, index) => index % 2 === 1 && <pattern key={index} id={`${id}-stripe-${index}`} width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
           <rect width="8" height="8" fill={segment.color} />
           <path d="M 0 0 V 8" stroke="white" strokeOpacity=".42" strokeWidth="2.5" />
         </pattern>)}
       </defs>
-      <g mask={`url(#${id}-reveal)`}>{segments.map((segment, index) => {
+      <g mask={lightweight ? undefined : `url(#${id}-reveal)`}>{segments.map((segment, index) => {
         const angle = segments.slice(0, index).reduce((sum, previous) => sum + previous.value / total * 360, 0);
         const sweep = segment.value / total * 360;
         const gap = segments.length === 1 ? 0 : Math.min(2.6, sweep * 0.22);
@@ -161,7 +161,7 @@ export function FinanceDonut({ title, label, currency, segments, activeIndex, on
         const end = angle + sweep - gap / 2;
         const midpoint = angle + sweep / 2;
         const labelPoint = point(midpoint);
-        const fill = index % 2 === 1 ? `url(#${id}-stripe-${index})` : segment.color;
+        const fill = !lightweight && index % 2 === 1 ? `url(#${id}-stripe-${index})` : segment.color;
         const shape = segments.length === 1 ? <circle cx={CENTER} cy={CENTER} r={RADIUS} fill="none" stroke={fill} strokeWidth={STROKE} /> : <path d={roundedArc(start, end)} fill={fill} />;
         return <g key={`${segment.label}-${index}`} className={`finance-donut__segment ${activeIndex === index ? 'is-active' : ''} ${activeIndex !== null && activeIndex !== index ? 'is-muted' : ''}`} onPointerEnter={event => showTooltip(index, event)} onPointerMove={moveTooltip} onPointerLeave={hideTooltip}>
           <g className="finance-donut__shape" pointerEvents="none">
@@ -172,7 +172,7 @@ export function FinanceDonut({ title, label, currency, segments, activeIndex, on
         </g>;
       })}</g>
     </svg>
-    <div className="finance-donut__center-html" aria-hidden="true"><div className="finance-donut__center"><strong><AnimatedMetricValue value={compactMoney(total / 100, currency)}/></strong><span>{label}</span></div></div>
+    <div className="finance-donut__center-html" aria-hidden="true"><div className="finance-donut__center"><strong>{lightweight ? compactMoney(total / 100, currency) : <AnimatedMetricValue value={compactMoney(total / 100, currency)}/>}</strong><span>{label}</span></div></div>
     {tooltip && activeIndex === tooltip.index && segments[tooltip.index] && <div ref={tooltipRef} className="finance-donut__tooltip" style={{ left: tooltip.x, top: tooltip.y, transform: tooltip.below ? 'translateY(0)' : 'translateY(-100%)' }} aria-hidden="true">
       <span className="finance-donut__tooltip-name"><i style={{ backgroundColor: segments[tooltip.index].color }} />{segments[tooltip.index].label}</span>
       <strong><AnimatedMetricValue value={money(segments[tooltip.index].value, currency)}/></strong>

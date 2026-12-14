@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "F-Dash Finance Dashboard",
+  "short_name": "F-Dash",
+  "description": "Personal dashboard for finance, projects, analytics, and goals.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7ff",
+  "theme_color": "#f7f7ff",
+  "icons": [
+    {
+      "src": "/icons/f-dash-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/f-dash-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

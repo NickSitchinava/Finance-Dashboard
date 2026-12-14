@@ -215,10 +215,14 @@ function Dialog({
   title,
   onClose,
   children,
+  actions,
+  className = "",
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  actions?: ReactNode;
+  className?: string;
 }) {
   const dialogRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
@@ -265,16 +269,14 @@ function Dialog({
     >
       <section
         ref={dialogRef}
-        className="projects-dialog"
+        className={`projects-dialog ${className}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
         <header>
           <h2>{title}</h2>
-          <button className="projects-icon-link" onClick={onClose} aria-label="Close dialog">
-            <Icon name="close" />
-          </button>
+          {actions ?? <button className="projects-icon-link" onClick={onClose} aria-label="Close dialog"><Icon name="close" /></button>}
         </header>
         {children}
       </section>
@@ -374,8 +376,8 @@ function ProjectForm({
     onClose();
   };
   return (
-    <Dialog title={project ? "Edit project" : "New project"} onClose={dismiss}>
-      <form className="projects-form" onSubmit={submit}>
+    <Dialog title={project ? "Edit project" : "New project"} onClose={dismiss} className="projects-dialog--project-form" actions={<div className="projects-dialog__actions"><button type="button" className="projects-button projects-button--secondary" onClick={dismiss}>Cancel</button><button type="submit" form="projects-editor-form" className="projects-button projects-button--primary" disabled={saving}>{saving ? "Saving…" : project ? "Save changes" : "Create project"}</button></div>}>
+      <form id="projects-editor-form" className="projects-form" onSubmit={submit}>
         {error && (
           <p className="projects-error" role="alert">
             {error}
@@ -539,18 +541,6 @@ function ProjectForm({
             onChange={(e) => set("other_link", e.target.value)}
           />
         </label>
-        <footer>
-          <button
-            type="button"
-            className="projects-button projects-button--secondary"
-            onClick={dismiss}
-          >
-            Cancel
-          </button>
-          <button className="projects-button projects-button--primary" disabled={saving}>
-            {saving ? "Saving…" : project ? "Save changes" : "Create project"}
-          </button>
-        </footer>
       </form>
     </Dialog>
   );
@@ -1898,6 +1888,7 @@ function ProjectModal({
 
 export default function ProjectsPage() {
   const { user } = useAuth();
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, []);
   const showGitHub = useGitHub();
   const [data, setData] = useState<Data>(() => dashboardSnapshot<Data>(`${user?.id}|projects`) ?? blank);
   const [loading, setLoading] = useState(() => !dashboardSnapshot<Data>(`${user?.id}|projects`));

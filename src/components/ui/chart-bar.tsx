@@ -63,6 +63,8 @@ export interface ChartBarProps extends ChartBaseProps {
   height?: number;
   /** Optional value-axis formatter; tooltip formatting continues to use valueFormat. */
   axisValueFormat?: (value: number) => string;
+  /** Color bars whose value is below zero. */
+  negativeColor?: string;
   /** Keep the interactive legend outside a horizontally scrolling plot. */
   legendTarget?: HTMLElement | null;
   /** Mobile touch: tap pins a tooltip; a press shows it until release. */
@@ -104,6 +106,7 @@ export function ChartBar({
   showLegend,
   height = 220,
   axisValueFormat,
+  negativeColor,
   legendTarget,
   mobileTapHold = false,
   total = "sum",
@@ -567,7 +570,7 @@ export function ChartBar({
                 );
               })}
 
-            {(horizontal ? showXAxis : showYAxis) &&
+            <g className="chart-bar__value-axis">{(horizontal ? showXAxis : showYAxis) &&
               ticks.map((v) => {
                 const p = valueAt(v);
                 return (
@@ -596,7 +599,7 @@ export function ChartBar({
                     {axisFmt(v)}
                   </motion.text>
                 );
-              })}
+              })}</g>
 
             {(horizontal ? showYAxis : showXAxis) &&
               cats.map((c, i) => {
@@ -646,7 +649,7 @@ export function ChartBar({
                 <motion.rect
                   key={b.key}
                   rx={barRadius}
-                  fill={textureFill(`${uid}-p-${s.key}`, s.texture, s.color)}
+                  fill={negativeColor && toNumber(data[b.ci][s.key]) < 0 ? negativeColor : textureFill(`${uid}-p-${s.key}`, s.texture, s.color)}
                   stroke={
                     s.texture === "solid"
                       ? undefined

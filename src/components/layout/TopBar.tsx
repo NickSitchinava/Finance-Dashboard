@@ -315,7 +315,6 @@ export default function TopBar({ toggleSidebar, isSidebarOpen }: TopBarProps) {
         </div>
 
         <div className="topbar__right">
-          {location.pathname === "/" && <div id="overview-header-actions" className="topbar__overview-actions" />}
           {location.pathname === "/finances" && <div id="finances-header-actions" className="topbar__finance-actions" />}
           {location.pathname === "/projects" && <div id="projects-header-actions" className="topbar__projects-actions" />}
           {location.pathname === "/clients" && <div id="clients-header-actions" className="topbar__clients-actions" />}

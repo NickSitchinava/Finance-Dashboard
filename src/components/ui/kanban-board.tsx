@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { AnimatePresence, LayoutGroup, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
 import { CalendarClock, FolderKanban, GripVertical } from "lucide-react";
 
 /* ==========================================================================
@@ -32,8 +32,8 @@ function cn(...classes: Array<string | false | null | undefined>) {
 /** Vertical space between cards, in px. Needed in maths, not just in CSS. */
 const GAP = 8;
 
-const LIFT_SPRING = { type: "spring", stiffness: 520, damping: 34, mass: 0.7 } as const;
-const FLOW_SPRING = { type: "spring", stiffness: 420, damping: 36, mass: 0.9 } as const;
+const LIFT_SPRING = { type: "spring", stiffness: 500, damping: 35 } as const;
+const FLOW_SPRING = { type: "spring", stiffness: 500, damping: 35 } as const;
 
 export interface KanbanTask {
   id: string;
@@ -88,6 +88,7 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
   ) {
     const [cols, setCols] = React.useState<KanbanColumn[]>(columns);
     const [drag, setDrag] = React.useState<DragState | null>(null);
+    const [landingInPanel, setLandingInPanel] = React.useState(false);
     const [slot, setSlot] = React.useState<Slot | null>(null);
     const [grabbed, setGrabbed] = React.useState<string | null>(null);
     const [announcement, setAnnouncement] = React.useState("");
@@ -234,6 +235,26 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
     const endDrag = React.useCallback((cancelled = false) => {
       const d = dragRef.current;
       const s = slotRef.current;
+      if (!cancelled && d && movedRef.current && edgeRef.current && onTransfer) {
+        const panel = document.querySelector<HTMLElement>(".crm-shared");
+        if (panel) panel.scrollTop = panel.scrollHeight;
+        const target = panel?.querySelector<HTMLElement>("[data-shared-drop-target]")?.getBoundingClientRect();
+        if (target && !reduceMotion) {
+          setLandingInPanel(true);
+          dragRef.current = null;
+          slotRef.current = null;
+          autoScroll.current = 0;
+          setSlot(null);
+          animate(x, target.left, LIFT_SPRING);
+          animate(y, target.top, LIFT_SPRING).then(() => {
+            onTransfer(d.taskId);
+            setDrag(null);
+            edgeRef.current = false;
+            onEdgeChange?.(false);
+          });
+          return;
+        }
+      }
       if (!cancelled) {
         if (d && movedRef.current && edgeRef.current && onTransfer) onTransfer(d.taskId);
         else if (d && movedRef.current && s) move(d.taskId, s);
@@ -248,7 +269,7 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
       setSlot(null);
       edgeRef.current = false;
       onEdgeChange?.(false);
-    }, [move, onTransfer, onCardClick, onEdgeChange]);
+    }, [move, onTransfer, onCardClick, onEdgeChange, reduceMotion, x, y]);
 
     React.useEffect(() => {
       if (!drag) return;
@@ -323,6 +344,7 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
         offsetY: e.clientY - r.top,
       };
       movedRef.current = false;
+      setLandingInPanel(false);
       pointerRef.current = { x: e.clientX, y: e.clientY };
       modifierRef.current = { ctrlKey: e.ctrlKey, metaKey: e.metaKey };
       x.set(r.left);
@@ -407,13 +429,13 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
         className={cn("crm-kanban", className)}
         {...props}
       >
+        <LayoutGroup>
         <div
           ref={trackRef}
           role="group"
           aria-label={label}
           className="crm-kanban__track"
         >
-          <LayoutGroup>
             {cols.map((col) => {
               const isTarget = slot?.col === col.id && !!drag;
               const isExternalTarget = externalDropStage === col.id;
@@ -493,7 +515,6 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
                 </div>
               );
             })}
-          </LayoutGroup>
         </div>
 
         {/* the card riding the cursor */}
@@ -503,14 +524,16 @@ export const KanbanBoard = React.forwardRef<HTMLDivElement, KanbanBoardProps>(
               style={{ x, y, width: drag.width }}
               initial={{ scale: 1, rotate: 0 }}
               animate={{ scale: reduceMotion ? 1 : 1.03, rotate: reduceMotion ? 0 : 1.6 }}
-              exit={{ scale: 1, rotate: 0, opacity: 0 }}
-              transition={LIFT_SPRING}
+              exit={landingInPanel ? { scale: 1, rotate: 0, opacity: 0 } : { scale: 1, rotate: 0 }}
+              transition={landingInPanel ? { duration: 0.12 } : LIFT_SPRING}
               className="crm-kanban__floating"
+              layoutId={`crm-card-${drag.taskId}`}
             >
               <CardShell task={dragged.task} floating />
             </motion.div>
           )}
         </AnimatePresence>
+        </LayoutGroup>
 
         <p className="sr-only" role="status" aria-live="polite">
           {announcement}
@@ -536,7 +559,7 @@ function ColumnHeader({ col, count }: { col: KanbanColumn; count: number }) {
 function Placeholder({ height }: { height: number }) {
   return <motion.div layout data-kanban-placeholder aria-hidden="true" className="crm-kanban__placeholder"
     initial={{ opacity: 0, scaleY: .8 }} animate={{ opacity: 1, scaleY: 1 }}
-    exit={{ opacity: 0, scaleY: .8 }} transition={FLOW_SPRING} style={{ height }} />;
+    exit={{ opacity: 0, scaleY: .8 }} transition={{ type: "spring", stiffness: 500, damping: 38 }} style={{ height }} />;
 }
 
 function Card({ task, grabbed, reduceMotion, elRef, onPointerDown, onKeyDown, onClick, selected }: {
@@ -549,7 +572,7 @@ function Card({ task, grabbed, reduceMotion, elRef, onPointerDown, onKeyDown, on
   onClick: (event: React.MouseEvent) => void;
   selected: boolean;
 }) {
-  return <motion.div ref={elRef} layout data-kanban-card={task.id} tabIndex={0} role="button"
+  return <motion.div ref={elRef} layout layoutId={`crm-card-${task.id}`} data-kanban-card={task.id} tabIndex={0} role="button"
     aria-roledescription="Draggable client" aria-grabbed={grabbed}
     aria-label={`${task.title}. Press Enter for details or Space to move.`}
     onPointerDown={onPointerDown} onKeyDown={onKeyDown} onClick={onClick}
@@ -560,7 +583,7 @@ function Card({ task, grabbed, reduceMotion, elRef, onPointerDown, onKeyDown, on
   </motion.div>;
 }
 
-function CardShell({ task, floating }: { task: KanbanTask; floating?: boolean }) {
+export function CardShell({ task, floating }: { task: KanbanTask; floating?: boolean }) {
   let hash = 0;
   for (const char of task.title) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
   return <div className={cn("crm-kanban__card-shell", floating && "is-floating")}>

@@ -986,6 +986,11 @@
   font-size: 17px;
   letter-spacing: -0.02em;
 }
+.projects-dialog__actions { display: flex; align-items: center; gap: 8px; }
+.projects-dialog__actions .projects-button { min-height: 32px; padding: 6px 10px; white-space: nowrap; }
+.projects-dialog--project-form { display: flex; flex-direction: column; overflow: hidden; }
+.projects-dialog--project-form > header { flex: none; }
+.projects-dialog--project-form > .projects-form { min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .projects-form,
 .projects-renew,
 .projects-confirm,
@@ -1265,6 +1270,9 @@
     border-radius: 16px 16px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
+  .projects-dialog--project-form > header { gap: 8px; padding: 14px 16px; }
+  .projects-dialog__actions { gap: 6px; }
+  .projects-dialog__actions .projects-button { padding: 6px 8px; font-size: 11px; }
   .projects-form-row,
   .projects-form-row--3 {
     grid-template-columns: 1fr;

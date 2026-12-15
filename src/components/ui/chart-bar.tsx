@@ -132,13 +132,26 @@ export function ChartBar({
   const theme = chartTheme(surface, accent);
   const resolved = resolveSeries(series, theme, palette);
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const { ref, shown, still } = useChartReveal(once, animated);
+  const { ref, shown, still } = useChartReveal(once, animated, mobileTapHold ? 0.1 : 0.35);
   const width = useWidth(ref);
   const [hidden, setHidden] = useState<Set<string>>(() => new Set());
   const [active, setActive] = useState<number | null>(null);
   const touchGesture = useRef<{ index: number; x: number; y: number; started: number; moved: boolean } | null>(null);
   const pinnedIndex = useRef<number | null>(null);
   const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (!mobileTapHold) return;
+    const clearOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !ref.current?.contains(event.target)) {
+        pinnedIndex.current = null;
+        touchGesture.current = null;
+        setActive(null);
+      }
+    };
+    document.addEventListener("pointerdown", clearOutside);
+    return () => document.removeEventListener("pointerdown", clearOutside);
+  }, [mobileTapHold, ref]);
 
   const fmt = useMemo(
     () => createFormatter(valueFormat, { currency, decimals }),

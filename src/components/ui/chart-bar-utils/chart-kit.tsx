@@ -255,9 +255,9 @@ export const textureFill = (id: string, texture: ChartTexture, color: string) =>
 // ------------------------------------------------------------------ hooks
 
 /** True once the chart should play its entrance (in view, or immediately if animation is off). */
-export function useChartReveal(once = true, animate = true) {
+export function useChartReveal(once = true, animate = true, amount = 0.35) {
   const ref = useRef<HTMLDivElement>(null)
-  const inView = useInView(ref, { once, amount: 0.35 })
+  const inView = useInView(ref, { once, amount })
   const reduced = useReducedMotion()
   const still = !animate || !!reduced
   return { ref, shown: still || inView, still }
